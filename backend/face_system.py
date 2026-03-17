@@ -44,12 +44,22 @@ class UltraSimpleFaceSystem:
         CREATE TABLE IF NOT EXISTS persons (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             name TEXT NOT NULL UNIQUE,
+            email TEXT,
+            student_class TEXT,
             features TEXT NOT NULL,
             image_path TEXT,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         )
         """)
         
+        # Migration simple pour les colonnes manquantes
+        cursor.execute("PRAGMA table_info(persons)")
+        columns = [column[1] for column in cursor.fetchall()]
+        if 'email' not in columns:
+            cursor.execute("ALTER TABLE persons ADD COLUMN email TEXT")
+        if 'student_class' not in columns:
+            cursor.execute("ALTER TABLE persons ADD COLUMN student_class TEXT")
+            
         # Table pour les logs
         cursor.execute("""
         CREATE TABLE IF NOT EXISTS logs (
@@ -144,8 +154,8 @@ class UltraSimpleFaceSystem:
             print(f"Erreur détection: {e}")
             return None
     
-    def register_person(self, name: str, image_path: str) -> Tuple[bool, str]:
-        """Enregistre une nouvelle personne"""
+    def register_person(self, name: str, image_path: str, email: str = None, student_class: str = None) -> Tuple[bool, str]:
+        """Enregistre une nouvelle personne avec infos supp"""
         face_data = self.detect_face(image_path)
         
         if face_data is None:
@@ -161,8 +171,8 @@ class UltraSimpleFaceSystem:
         
         # Enregistrer
         cursor.execute(
-            "INSERT INTO persons (name, features, image_path) VALUES (?, ?, ?)",
-            (name, json.dumps(face_data['features']), image_path)
+            "INSERT INTO persons (name, email, student_class, features, image_path) VALUES (?, ?, ?, ?, ?)",
+            (name, email, student_class, json.dumps(face_data['features']), image_path)
         )
         
         conn.commit()
@@ -262,11 +272,11 @@ class UltraSimpleFaceSystem:
             return False, f"Erreur lors de la suppression: {str(e)}"
 
     def list_persons(self) -> List[dict]:
-        """Liste toutes les personnes"""
+        """Liste toutes les personnes avec leurs infos complètes"""
         conn = sqlite3.connect(self.db_path)
         cursor = conn.cursor()
         cursor.execute("""
-            SELECT p.id, p.name, p.image_path, p.created_at, 
+            SELECT p.id, p.name, p.email, p.student_class, p.image_path, p.created_at, 
                    COUNT(l.id) as recognition_count
             FROM persons p
             LEFT JOIN logs l ON p.name = l.person_name AND l.action = 'RECOGNIZE'
@@ -280,9 +290,11 @@ class UltraSimpleFaceSystem:
             {
                 'id': row[0],
                 'name': row[1],
-                'image_path': row[2],
-                'created_at': row[3],
-                'recognition_count': row[4]
+                'email': row[2] or "N/A",
+                'class': row[3] or "N/A",
+                'image_path': row[4],
+                'created_at': row[5],
+                'recognition_count': row[6]
             }
             for row in rows
         ]

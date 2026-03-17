@@ -2,6 +2,7 @@
 from fastapi import FastAPI, File, UploadFile, Form, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse
 import uvicorn
 import os
 import shutil
@@ -19,6 +20,7 @@ face_system = UltraSimpleFaceSystem()
 BASE_DIR = Path(__file__).parent.absolute()
 UPLOADS_DIR = BASE_DIR / "uploads"
 REGISTERED_FACES_DIR = BASE_DIR / "registered_faces"
+FRONTEND_NEW_DIR = BASE_DIR.parent / "frontend_new" / "dist"
 
 # CORS
 app.add_middleware(
@@ -32,8 +34,10 @@ app.add_middleware(
 UPLOADS_DIR.mkdir(exist_ok=True)
 REGISTERED_FACES_DIR.mkdir(exist_ok=True)
 
+# Servir les images des visages enregistrés
+app.mount("/registered_faces", StaticFiles(directory=str(REGISTERED_FACES_DIR)), name="registered_faces")
 
-@app.get("/")
+@app.get("/api")
 def home():
     stats = face_system.get_stats()
     return {
@@ -53,9 +57,11 @@ def home():
 @app.post("/register")
 async def register(
     name: str = Form(...),
+    email: str = Form(None),
+    student_class: str = Form(None),
     file: UploadFile = File(...)
 ):
-    """Enregistre une nouvelle personne"""
+    """Enregistre une nouvelle personne avec données complètes"""
     if not file.content_type.startswith('image/'):
         raise HTTPException(400, "Le fichier doit être une image")
     
@@ -68,7 +74,7 @@ async def register(
         with open(filepath, "wb") as f:
             shutil.copyfileobj(file.file, f)
         
-        success, message = face_system.register_person(name, filepath)
+        success, message = face_system.register_person(name, filepath, email, student_class)
         
         if success:
             return {
@@ -144,12 +150,21 @@ def test():
     """Endpoint de test"""
     return {"message": "API fonctionnelle", "test": "ok"}
 
+# Servir le frontend React
+if FRONTEND_NEW_DIR.exists():
+    app.mount("/", StaticFiles(directory=str(FRONTEND_NEW_DIR), html=True), name="frontend")
+    
+    # Catch-all route for React Router
+    @app.exception_handler(404)
+    async def common_404_handler(request, exc):
+        return FileResponse(FRONTEND_NEW_DIR / "index.html")
+
 if __name__ == "__main__":
     print("=" * 60)
-    print("🚀 DROGING FACE RECOGNITION - API FINALE")
+    print("🚀 DROGING FACE RECOGNITION - API + FRONTEND")
     print("=" * 60)
-    print("📌 Cette version utilise uniquement OpenCV (pas de DeepFace)")
-    print("🌐 Accueil: http://localhost:8000")
+    print(f"📁 Servir frontend depuis: {FRONTEND_NEW_DIR}")
+    print("🌐 URL: http://localhost:8000")
     print("📚 Docs: http://localhost:8000/docs")
     print("=" * 60)
     
